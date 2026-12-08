@@ -27,7 +27,7 @@ def twiml(body: str) -> Response:
     return Response(f'<?xml version="1.0" encoding="UTF-8"?><Response>{body}</Response>', media_type="text/xml")
 
 
-@app.api_route("/health", methods=["GET", "HEAD"])
+@app.api_route("/health", methods=["GET", "HEAD", "POST"])
 async def health():
     """Keep-alive target: a ping every 10 min stops Render's free tier from sleeping."""
     return {"ok": True, "open_cases": len(store.cases)}
