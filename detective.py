@@ -64,15 +64,41 @@ def new_case() -> Case:
 
 
 class CaseStore:
-    """One open case per phone number, kept in a JSON file so callers can come back."""
+    """One open case per phone number, so callers can come back.
+
+    Saved to a local JSON file by default. On hosts that wipe the disk on restart
+    (Render free tier), set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN
+    (free Upstash Redis) and case files survive restarts and redeploys.
+    """
+
+    KEY = "alibi-hotline:cases"
 
     def __init__(self, path=os.getenv("CASES_FILE", "cases.json")):
         self.path = path
+        self.redis_url = os.getenv("UPSTASH_REDIS_REST_URL", "").rstrip("/")
+        self.redis_token = os.getenv("UPSTASH_REDIS_REST_TOKEN", "")
+        self.cases = {k: Case(**v) for k, v in self._load().items()}
+
+    def _redis(self, *cmd):
+        import urllib.request
+        req = urllib.request.Request(
+            self.redis_url, data=json.dumps(list(cmd)).encode(), method="POST",
+            headers={"Authorization": f"Bearer {self.redis_token}", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return json.loads(r.read()).get("result")
+
+    def _load(self) -> dict:
+        if self.redis_url:
+            try:
+                raw = self._redis("GET", self.KEY)
+                return json.loads(raw) if raw else {}
+            except Exception as e:  # never let storage kill a live call
+                print("case store: redis load failed, using file:", e)
         try:
-            with open(path) as f:
-                self.cases = {k: Case(**v) for k, v in json.load(f).items()}
+            with open(self.path) as f:
+                return json.load(f)
         except (FileNotFoundError, json.JSONDecodeError):
-            self.cases = {}
+            return {}
 
     def get(self, caller: str) -> Case:
         case = self.cases.get(caller)
@@ -82,8 +108,14 @@ class CaseStore:
         return case
 
     def save(self):
+        data = json.dumps({k: asdict(v) for k, v in self.cases.items()}, indent=1)
+        if self.redis_url:
+            try:
+                self._redis("SET", self.KEY, data)
+            except Exception as e:
+                print("case store: redis save failed, file only:", e)
         with open(self.path, "w") as f:
-            json.dump({k: asdict(v) for k, v in self.cases.items()}, f, indent=1)
+            f.write(data)
 
 
 def system_prompt(case: Case) -> str:
