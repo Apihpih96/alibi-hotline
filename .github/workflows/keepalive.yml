@@ -1,0 +1,21 @@
+# Pings the hosted server every 10 minutes so Render's free tier never puts
+# the detective to sleep (a cold start takes ~50 s, longer than Twilio waits).
+# Set a repository variable PUBLIC_HOST (Settings > Secrets and variables > Actions > Variables)
+# to your hostname, e.g. alibi-hotline.onrender.com
+name: keep-alive
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping /health
+        run: |
+          if [ -z "${{ vars.PUBLIC_HOST }}" ]; then echo "PUBLIC_HOST variable not set"; exit 0; fi
+          for i in 1 2 3; do
+            curl -fsS --max-time 90 "https://${{ vars.PUBLIC_HOST }}/health" && exit 0
+            sleep 20
+          done
+          exit 1
