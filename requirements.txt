@@ -1,0 +1,6 @@
+fastapi
+uvicorn[standard]
+google-genai
+twilio
+python-dotenv
+python-multipart
